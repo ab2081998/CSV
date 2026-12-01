@@ -119,7 +119,7 @@ if uploaded_file is not None:
         if required_sum > total_rows:
             st.warning(
                 f"⚠️ Total required emails ({required_sum:,}) file ki total rows ({total_rows:,}) se zyada hain. "
-                "Jahan rows khatam hongi, split wahin ruk jayega."
+                "Jahan data khatam hoga, wahin alert milega aur split ruk jayega."
             )
 
         randomize = st.checkbox("Upload ke baad rows ko Randomize (Shuffle) karein", value=True)
@@ -131,16 +131,31 @@ if uploaded_file is not None:
             zip_buffer = io.BytesIO()
             start_idx = 0
             summary_data = []
+            exhausted_at_day = None
+            shortfall_emails = 0
 
             with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
                 for day, volume in daily_volumes:
                     if volume <= 0:
                         continue
-                    if start_idx >= total_rows:
-                        break
-                    end_idx = start_idx + volume
-                    chunk = df.iloc[start_idx:end_idx]
 
+                    if start_idx >= total_rows:
+                        if exhausted_at_day is None:
+                            exhausted_at_day = day
+                        shortfall_emails += volume
+                        continue
+
+                    end_idx = start_idx + volume
+                    if end_idx > total_rows:
+                        actual_taken = total_rows - start_idx
+                        shortfall_emails += end_idx - total_rows
+                        if exhausted_at_day is None:
+                            exhausted_at_day = day
+                        end_idx = total_rows
+                    else:
+                        actual_taken = volume
+
+                    chunk = df.iloc[start_idx:end_idx]
                     out_filename = f"{base_name}_Day{day}.csv"
                     csv_bytes = chunk.to_csv(
                         columns=["email"], header=["email"], index=False
@@ -148,11 +163,16 @@ if uploaded_file is not None:
                     zip_file.writestr(out_filename, csv_bytes)
 
                     summary_data.append(
-                        {"Day": f"Day {day}", "File Name": out_filename, "Email Count": len(chunk)}
+                        {
+                            "Day": f"Day {day}",
+                            "File Name": out_filename,
+                            "Email Count": len(chunk),
+                            "Status": "Partial (Data khatam)" if actual_taken < volume else "Complete",
+                        }
                     )
                     start_idx = end_idx
 
-                # Remaining emails after all scheduled days
+                # Exceeded / remaining emails after all scheduled days
                 if start_idx < total_rows:
                     remaining = df.iloc[start_idx:]
                     rem_filename = f"{base_name}_Remaining.csv"
@@ -165,8 +185,15 @@ if uploaded_file is not None:
                             "Day": "Remaining",
                             "File Name": rem_filename,
                             "Email Count": len(remaining),
+                            "Status": "Exceeded / Extra Emails",
                         }
                     )
+
+            if exhausted_at_day is not None:
+                st.warning(
+                    f"⚠️ **Data Limit Alert:** Uploaded data **Day {exhausted_at_day}** par khatam ho gaya "
+                    f"({start_idx:,} / {total_rows:,} emails use hue). Aage ke schedule mein **{shortfall_emails:,}** emails kam pad gaye."
+                )
 
             if summary_data:
                 st.success(f"Total {len(summary_data)} files taiyar hain!")
