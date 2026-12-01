@@ -1,19 +1,51 @@
 import io
 import os
 import zipfile
-
 import pandas as pd
 import streamlit as st
 
 st.set_page_config(page_title="Warmup CSV Splitter", layout="centered")
 st.title("Email Warmup CSV Splitter")
 
-# 1. File Upload UI
-uploaded_file = st.file_uploader("Apni Master CSV file upload karein", type=["csv"])
+# 1. File Upload UI (Upfront Email Count beside uploader)
+upload_col, count_col = st.columns([3, 1], vertical_alignment="center")
+
+with upload_col:
+    uploaded_file = st.file_uploader("Apni Master CSV file upload karein", type=["csv"])
+
 no_header_csv = st.checkbox(
     "Uploaded CSV mein koi header row nahi hai (pehli row hi email address hai)",
     value=False,
 )
+
+df = None
+total_rows = 0
+email_column_valid = False
+
+if uploaded_file is not None:
+    read_kwargs = {"header": None} if no_header_csv else {}
+    raw_df = pd.read_csv(uploaded_file, **read_kwargs)
+
+    # Normalize column names to ensure "email" is used consistently
+    raw_df.columns = [str(col).strip().lower() for col in raw_df.columns]
+    email_aliases = {"email", "e-mail", "e_mail", "email_address", "email address", "mail"}
+    for col in raw_df.columns:
+        if col in email_aliases:
+            raw_df.rename(columns={col: "email"}, inplace=True)
+            break
+
+    if "email" not in raw_df.columns and len(raw_df.columns) == 1:
+        raw_df.columns = ["email"]
+
+    if "email" in raw_df.columns:
+        df = raw_df[["email"]].dropna()
+        df["email"] = df["email"].astype(str).str.strip()
+        df = df[df["email"] != ""].reset_index(drop=True)
+        total_rows = len(df)
+        email_column_valid = True
+
+with count_col:
+    st.metric("Uploaded Emails", f"{total_rows:,}" if uploaded_file is not None else "—")
 
 # 2. Schedule Mode Selection
 st.subheader("Email Volume Schedule")
@@ -50,9 +82,7 @@ if mode == "Auto Multiplier (Base × Increase per Day)":
         st.dataframe(preview_df.T, use_container_width=True)
 else:
     default_volumes = [
-        200, 400, 900, 1400, 2300,
-        3500, 5000, 7000, 9500, 12000,
-        15000, 20000, 25000, 30000, 35000,
+        200, 400, 900, 1400, 2300, 3500, 5000, 7000, 9500, 12000, 15000, 20000, 25000, 30000, 35000,
     ]
     st.caption("Har din ke liye kitne emails chahiye wo niche boxes mein enter karein:")
     for row in range(3):
@@ -72,27 +102,10 @@ else:
 # 3. Process Uploaded CSV
 if uploaded_file is not None:
     base_name = os.path.splitext(uploaded_file.name)[0]
-    read_kwargs = {"header": None} if no_header_csv else {}
-    df = pd.read_csv(uploaded_file, **read_kwargs)
 
-    # Normalize column names to ensure "email" is used consistently
-    df.columns = [str(col).strip().lower() for col in df.columns]
-    email_aliases = {"email", "e-mail", "e_mail", "email_address", "email address", "mail"}
-    for col in df.columns:
-        if col in email_aliases:
-            df.rename(columns={col: "email"}, inplace=True)
-            break
-    if "email" not in df.columns and len(df.columns) == 1:
-        df.columns = ["email"]
-
-    if "email" not in df.columns:
+    if not email_column_valid:
         st.error("Uploaded CSV mein 'email' column nahi mila.")
     else:
-        df = df[["email"]].dropna()
-        df["email"] = df["email"].astype(str).str.strip()
-        df = df[df["email"] != ""].reset_index(drop=True)
-
-        total_rows = len(df)
         required_sum = sum(vol for _, vol in daily_volumes)
         remaining_est = max(0, total_rows - required_sum)
 
@@ -127,11 +140,13 @@ if uploaded_file is not None:
                         break
                     end_idx = start_idx + volume
                     chunk = df.iloc[start_idx:end_idx]
+
                     out_filename = f"{base_name}_Day{day}.csv"
                     csv_bytes = chunk.to_csv(
                         columns=["email"], header=["email"], index=False
                     ).encode("utf-8")
                     zip_file.writestr(out_filename, csv_bytes)
+
                     summary_data.append(
                         {"Day": f"Day {day}", "File Name": out_filename, "Email Count": len(chunk)}
                     )
@@ -146,7 +161,11 @@ if uploaded_file is not None:
                     ).encode("utf-8")
                     zip_file.writestr(rem_filename, rem_bytes)
                     summary_data.append(
-                        {"Day": "Remaining", "File Name": rem_filename, "Email Count": len(remaining)}
+                        {
+                            "Day": "Remaining",
+                            "File Name": rem_filename,
+                            "Email Count": len(remaining),
+                        }
                     )
 
             if summary_data:
