@@ -49,11 +49,14 @@ with count_col:
 
 # 2. Schedule Mode Selection
 st.subheader("Email Volume Schedule")
-mode = st.radio(
-    "Schedule Mode chunein:",
-    ["Auto Multiplier (Base × Increase per Day)", "Manual Day-by-Day Boxes (15 Days)"],
-    horizontal=True,
-)
+
+mode_label_col, need_badge_col = st.columns([2, 3], vertical_alignment="center")
+with mode_label_col:
+    mode = st.radio(
+        "Schedule Mode chunein:",
+        ["Auto Multiplier (Base × Increase per Day)", "Manual Day-by-Day Boxes (15 Days)"],
+        horizontal=True,
+    )
 
 daily_volumes = []
 
@@ -91,6 +94,20 @@ else:
                     key=f"day_{day_num}",
                 )
                 daily_volumes.append((day_num, vol))
+
+total_needed_emails = sum(vol for _, vol in daily_volumes)
+
+with need_badge_col:
+    if mode == "Auto Multiplier (Base × Increase per Day)":
+        st.markdown(
+            f"**Master CSV mein need:** `{total_needed_emails:,}` emails "
+            f"*(Base {base_emails:,} × {multiplier:.2f}x for {int(num_days)} days)*"
+        )
+    else:
+        st.markdown(
+            f"**Master CSV mein need:** `{total_needed_emails:,}` emails "
+            f"*({len(daily_volumes)} days schedule)*"
+        )
 
 # Build schedule rows with cumulative count and availability status (List View)
 schedule_rows = []
