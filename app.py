@@ -1,4 +1,3 @@
-import datetime
 import io
 import os
 import zipfile
@@ -56,8 +55,6 @@ mode = st.radio(
     horizontal=True,
 )
 
-start_date = st.date_input("Warmup Start Date (Calendar View ke liye)", value=datetime.date.today())
-
 daily_volumes = []
 
 if mode == "Auto Multiplier (Base × Increase per Day)":
@@ -95,12 +92,11 @@ else:
                 )
                 daily_volumes.append((day_num, vol))
 
-# Build schedule rows with dates, cumulative count, and availability status
+# Build schedule rows with cumulative count and availability status (List View)
 schedule_rows = []
 cumulative_needed = 0
 
 for day_num, vol in daily_volumes:
-    cal_date = start_date + datetime.timedelta(days=day_num - 1)
     prev_cum = cumulative_needed
     cumulative_needed += vol
 
@@ -123,9 +119,6 @@ for day_num, vol in daily_volumes:
     schedule_rows.append(
         {
             "Day": f"Day {day_num}",
-            "Date": cal_date.strftime("%Y-%m-%d (%a)"),
-            "ISO_Date": cal_date,
-            "Weekday": cal_date.weekday(),  # Monday=0 ... Sunday=6
             "Emails Needed": vol,
             "Available / Allocated": available_for_day,
             "Cumulative Needed": cumulative_needed,
@@ -133,7 +126,7 @@ for day_num, vol in daily_volumes:
         }
     )
 
-# Expander: Generated Day-by-Day Schedule (Before-Split Warning + List View + Calendar View)
+# Expander: Generated Day-by-Day Schedule (Before-Split Warning + List View)
 with st.expander("Generated Day-by-Day Schedule Dekhein", expanded=True):
     if uploaded_file is not None and email_column_valid:
         if cumulative_needed > total_rows:
@@ -150,49 +143,7 @@ with st.expander("Generated Day-by-Day Schedule Dekhein", expanded=True):
                 "jo split hone par **`_Remaining.csv`** mein save honge."
             )
 
-    view_mode = st.radio(
-        "Schedule View chunein:",
-        ["List View", "Calendar View"],
-        horizontal=True,
-        key="schedule_view_mode",
-    )
-
-    if view_mode == "List View":
-        list_df = pd.DataFrame(schedule_rows)[
-            ["Day", "Date", "Emails Needed", "Available / Allocated", "Cumulative Needed", "Status"]
-        ]
-        st.dataframe(list_df, use_container_width=True, hide_index=True)
-    else:
-        # Calendar View (Mon - Sun grid)
-        date_lookup = {r["ISO_Date"]: r for r in schedule_rows}
-        first_day = schedule_rows[0]["ISO_Date"]
-        last_day = schedule_rows[-1]["ISO_Date"]
-
-        grid_start = first_day - datetime.timedelta(days=first_day.weekday())
-        grid_end = last_day + datetime.timedelta(days=6 - last_day.weekday())
-
-        cal_weeks = []
-        curr = grid_start
-        week_headers = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-
-        while curr <= grid_end:
-            week_cells = {}
-            for idx, day_label in enumerate(week_headers):
-                cell_date = curr + datetime.timedelta(days=idx)
-                if cell_date in date_lookup:
-                    item = date_lookup[cell_date]
-                    badge = "❌" if "Exhausted" in item["Status"] else ("⚠️" if "Partial" in item["Status"] else "✅")
-                    week_cells[day_label] = (
-                        f"{cell_date.strftime('%d %b')} | {item['Day']}\n"
-                        f"Need: {item['Emails Needed']:,} {badge}"
-                    )
-                else:
-                    week_cells[day_label] = f"{cell_date.strftime('%d %b')}\n—"
-            cal_weeks.append(week_cells)
-            curr += datetime.timedelta(days=7)
-
-        st.caption("Calendar legend: ✅ Covered | ⚠️ Partial data | ❌ Data exhausted")
-        st.dataframe(pd.DataFrame(cal_weeks), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(schedule_rows), use_container_width=True, hide_index=True)
 
 # 3. Process Uploaded CSV
 if uploaded_file is not None:
